@@ -1,14 +1,14 @@
 # Shadowdark Phased Combat
 
-A Foundry VTT v14 module prototype that opens a separate, GM-controlled phased combat window. It does not replace the Combat Tracker or automate combat actions.
+A Foundry VTT v14 module that integrates a GM-controlled phased roster into the standard Combat Tracker. It keeps encounter setup controls, replaces the initiative roster and turn-advance controls, and does not automate combat actions. A standalone tracker window is also available.
 
 ## Install for local testing
 
 Copy this folder into Foundry's `Data/modules` directory, then enable **Shadowdark Phased Combat** in the world.
 
-## Open the tracker
+## Open the standalone tracker
 
-Create a Script macro with:
+The phased roster appears automatically in the Combat Tracker. To open a separate window, create a Script macro with:
 
 ```js
 const api = game.modules.get("shadowdark-phased-combat")?.api;
@@ -19,4 +19,4 @@ if (!api) {
 }
 ```
 
-The GM can choose each combatant's action during **Declare Actions**, save declarations, and advance phases. Other users can open the same window to view the phase and declarations. Completing **Spells** advances the Foundry combat round and clears action choices.
+The GM can edit integer initiative values inline in the Combat Tracker. During **Declare Actions**, the GM chooses each combatant's action; advancing to the next phase saves those declarations. Other users can view the phase and declarations in the Combat Tracker or standalone window. Completing **Spells** advances the Foundry combat round and clears action choices.
