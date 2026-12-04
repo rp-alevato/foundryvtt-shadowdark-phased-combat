@@ -1,22 +1,62 @@
 # Shadowdark Phased Combat
 
-A Foundry VTT v14 module that integrates a GM-controlled phased roster into the standard Combat Tracker. It keeps encounter setup controls, replaces the initiative roster and turn-advance controls, and does not automate combat actions. A standalone tracker window is also available.
+Shadowdark Phased Combat is a Foundry VTT v14 module for running Shadowdark
+encounters in six action phases. It replaces the standard combatant roster with
+a phased roster in Foundry's Combat Tracker while keeping encounter setup and
+start/end controls. It tracks declarations and initiative order, but does not
+automate actions, movement, attacks, or spells.
 
-## Install for local testing
+## Requirements and installation
 
-Copy this folder into Foundry's `Data/modules` directory, then enable **Shadowdark Phased Combat** in the world.
+- Foundry VTT v14
+- The Shadowdark game system
 
-## Open the standalone tracker
+Place the `shadowdark-phased-combat` folder in Foundry's `Data/modules`
+directory. In the world, open **Manage Modules** and enable **Shadowdark Phased
+Combat**.
 
-The phased roster appears automatically in the Combat Tracker. To open a separate window, create a Script macro with:
+## Initiative
 
-```js
-const api = game.modules.get("shadowdark-phased-combat")?.api;
-if (!api) {
-    ui.notifications.error("Shadowdark Phased Combat is not active.");
-} else {
-    await api.open();
-}
-```
+Use the GM-only initiative icons in the Combat Tracker header; hover over them
+to see their labels:
 
-The GM can edit integer initiative values inline in the Combat Tracker. During **Declare Actions**, the GM chooses each combatant's action; advancing to the next phase saves those declarations. Other users can view the phase and declarations in the Combat Tracker or standalone window. Completing **Spells** advances the Foundry combat round and clears action choices.
+- **Roll PCs & Allies** (the former **Roll All** icon) rolls initiative for
+  non-hostile combatants that do not have an initiative yet. Friendly and
+  neutral combatants count as allies. Already-rolled combatants are not rerolled.
+- **Set Enemy Initiative** (the former **Roll NPCs** icon) opens a dialog and
+  assigns the entered integer initiative to every combatant with a hostile
+  token disposition.
+
+The tracker follows Foundry's initiative order. When a PC or ally ties an
+enemy's initiative, allies appear first; the GM can also click an integer
+initiative value in the roster to edit it directly.
+
+## Action phases
+
+Each round proceeds through:
+
+1. Declare Actions
+2. Movement
+3. Ranged Attacks
+4. Melee Attacks
+5. Other
+6. Spells
+
+During **Declare Actions**, the GM chooses one action for every combatant:
+Ranged Attacks, Melee Attacks, Other, or Spells. **Next Phase** remains
+disabled until all combatants have a choice. Each selection is saved
+immediately, so players can see declarations as the GM makes them.
+
+All combatants are highlighted during **Declare Actions** and **Movement**.
+During the remaining phases, the tracker highlights combatants whose declared
+action matches the current phase. The roster remains in Foundry initiative
+order.
+
+After **Spells**, **Finish Round** advances the Foundry combat round and clears
+the declarations for the next round.
+
+## Player access
+
+Players can view the current phase, visible combatants, and action declarations
+in the Combat Tracker. Initiative rolls, declarations, enemy initiative, and
+phase advancement are controlled by the GM.

@@ -20,10 +20,37 @@ const ACTIONS = [
 
 let tracker;
 const updatingCombats = new Set();
+const pendingActionSaves = new Map();
 
 function getCombatants(combat) {
     if (Array.isArray(combat.turns)) return combat.turns;
     return Array.from(combat.combatants ?? []);
+}
+
+function getCombatantsForDisplay(combat) {
+    const combatants = [...getCombatants(combat)];
+    for (let start = 0; start < combatants.length;) {
+        const initiative = combatants[start].initiative;
+        if (!Number.isFinite(initiative)) {
+            start++;
+            continue;
+        }
+
+        let end = start + 1;
+        while (end < combatants.length && combatants[end].initiative === initiative) end++;
+
+        const tiedCombatants = combatants.slice(start, end);
+        if (tiedCombatants.some(isEnemy) && tiedCombatants.some(combatant => !isEnemy(combatant))) {
+            combatants.splice(
+                start,
+                tiedCombatants.length,
+                ...tiedCombatants.filter(combatant => !isEnemy(combatant)),
+                ...tiedCombatants.filter(isEnemy)
+            );
+        }
+        start = end;
+    }
+    return combatants;
 }
 
 function getPhaseIndex(combat) {
@@ -37,6 +64,10 @@ function getAction(combatant, round) {
     return state?.round === round ? state.action : "";
 }
 
+function isEnemy(combatant) {
+    return combatant.token?.disposition === CONST.TOKEN_DISPOSITIONS.HOSTILE;
+}
+
 function makeElement(tag, className, text) {
     const element = document.createElement(tag);
     if (className) element.className = className;
@@ -48,7 +79,7 @@ function prepareTrackerContext(combat, { includeCombatantControls = false } = {}
     if (!combat) return { combat: null, combatants: [] };
 
     const round = combat.round;
-    const combatants = getCombatants(combat)
+    const combatants = getCombatantsForDisplay(combat)
         .filter(combatant => game.user.isGM || combatant.visible)
         .map(combatant => ({
             id: combatant.id,
@@ -57,6 +88,7 @@ function prepareTrackerContext(combat, { includeCombatantControls = false } = {}
             action: getAction(combatant, round),
             hidden: combatant.hidden,
             isDefeated: combatant.isDefeated,
+            isEnemy: isEnemy(combatant),
             canPing: combatant.sceneId === canvas.scene?.id && game.user.hasPermission("PING_CANVAS"),
         }));
 
@@ -197,6 +229,16 @@ function renderTracker(context) {
             ACTIONS.some(action => action.value === combatant.action)
         );
         controls.append(nextButton);
+        if (!includeCombatantControls) {
+            const setEnemyInitiativeButton = makeElement(
+                "button",
+                "phased-combat__enemy-initiative",
+                "Set Enemy Initiative"
+            );
+            setEnemyInitiativeButton.type = "button";
+            setEnemyInitiativeButton.dataset.phaseAction = "setEnemyInitiative";
+            controls.append(setEnemyInitiativeButton);
+        }
         root.append(controls);
     }
 
@@ -215,18 +257,34 @@ function hasActionsForEveryCombatant(root, combat) {
     );
 }
 
+function queueActionSave(combat, combatant, action, round) {
+    const key = `${combat.id}:${combatant.id}`;
+    const previous = pendingActionSaves.get(key) ?? Promise.resolve();
+    const save = previous.catch(() => {}).then(async () => {
+        if (ACTIONS.some(option => option.value === action)) {
+            await combatant.setFlag(MODULE_ID, ACTION_FLAG, { round, action });
+        } else {
+            await combatant.unsetFlag(MODULE_ID, ACTION_FLAG);
+        }
+    });
+
+    pendingActionSaves.set(key, save);
+    void save.then(
+        () => {
+            if (pendingActionSaves.get(key) === save) pendingActionSaves.delete(key);
+        },
+        () => {
+            if (pendingActionSaves.get(key) === save) pendingActionSaves.delete(key);
+        }
+    );
+    return save;
+}
+
 async function saveActions(root, combat) {
     for (const select of root.querySelectorAll("select[data-combatant-id]")) {
         const combatant = combat.combatants.get(select.dataset.combatantId);
-        if (!combatant) continue;
-
-        if (ACTIONS.some(action => action.value === select.value)) {
-            await combatant.setFlag(MODULE_ID, ACTION_FLAG, {
-                round: combat.round,
-                action: select.value,
-            });
-        } else {
-            await combatant.unsetFlag(MODULE_ID, ACTION_FLAG);
+        if (combatant) {
+            await queueActionSave(combat, combatant, select.value, combat.round);
         }
     }
 }
@@ -236,6 +294,70 @@ async function handlePhaseAction(action, root, combat, refresh) {
 
     updatingCombats.add(combat.id);
     try {
+        if (action === "rollPCsAndAllies") {
+            const allies = getCombatants(combat).filter(combatant =>
+                !isEnemy(combatant) && combatant.isOwner && combatant.initiative === null
+            );
+            if (allies.length === 0) {
+                ui.notifications.info("No unrolled PCs or allies to roll.");
+                return;
+            }
+
+            if (getPhaseIndex(combat) === 0) {
+                await saveActions(root, combat);
+            }
+            await combat.rollInitiative(allies.map(combatant => combatant.id));
+            await refresh();
+            return;
+        }
+
+        if (action === "setEnemyInitiative") {
+            const enemies = getCombatants(combat).filter(isEnemy);
+            if (enemies.length === 0) {
+                ui.notifications.warn("No hostile combatants were found in this combat.");
+                return;
+            }
+
+            const currentInitiatives = enemies.map(combatant => combatant.initiative);
+            const sharedInitiative = Number.isInteger(currentInitiatives[0])
+                && currentInitiatives.every(initiative => initiative === currentInitiatives[0])
+                ? currentInitiatives[0]
+                : "";
+            const formData = await foundry.applications.api.DialogV2.input({
+                window: { title: "Set Enemy Initiative" },
+                position: { width: 300 },
+                content: `<div class="standard-form">
+                    <div class="form-group inline slim">
+                        <label for="phased-combat-enemy-initiative" style="white-space: nowrap;">Enemy Initiative</label>
+                        <div class="form-fields">
+                            <input id="phased-combat-enemy-initiative" name="initiative" type="number" step="1" value="${sharedInitiative}" required autofocus>
+                        </div>
+                    </div>
+                </div>`,
+                ok: { label: "Apply" },
+            });
+            if (!formData) return;
+
+            const rawInitiative = String(formData.initiative ?? "").trim();
+            const initiative = Number(rawInitiative);
+            if (!rawInitiative || !Number.isInteger(initiative)) {
+                ui.notifications.warn("Enter a whole-number initiative for the enemies.");
+                return;
+            }
+
+            if (getPhaseIndex(combat) === 0) {
+                await saveActions(root, combat);
+            }
+
+            await combat.updateEmbeddedDocuments("Combatant", enemies.map(combatant => ({
+                _id: combatant.id,
+                initiative,
+            })));
+            ui.notifications.info(`Set initiative to ${initiative} for ${enemies.length} enemies.`);
+            await refresh();
+            return;
+        }
+
         if (action !== "next") return;
         const phaseIndex = getPhaseIndex(combat);
         if (phaseIndex === 0) {
@@ -286,7 +408,16 @@ function bindPhaseActions(root, combat, refresh) {
             nextButton.disabled = !hasActionsForEveryCombatant(root, combat);
         };
         for (const select of root.querySelectorAll("select[data-combatant-id]")) {
-            select.addEventListener("change", updateNextButton);
+            select.addEventListener("change", () => {
+                updateNextButton();
+                const combatant = combat.combatants.get(select.dataset.combatantId);
+                if (!combatant) return;
+
+                void queueActionSave(combat, combatant, select.value, combat.round).catch(error => {
+                    console.error(`${MODULE_ID} | Failed to save an action declaration`, error);
+                    ui.notifications.error("Could not save the action declaration. See the console for details.");
+                });
+            });
         }
         updateNextButton();
     }
@@ -296,6 +427,22 @@ function bindPhaseActions(root, combat, refresh) {
             void handlePhaseAction(button.dataset.phaseAction, root, combat, refresh);
         });
     }
+}
+
+function bindCombatHeaderAction(button, action, label, root, combat, refresh) {
+    if (!button) return;
+
+    button.dataset.action = action;
+    button.dataset.tooltip = label;
+    button.setAttribute("aria-label", label);
+    button.addEventListener("click", event => {
+        event.preventDefault();
+        event.stopPropagation();
+        button.disabled = true;
+        void handlePhaseAction(action, root, combat, refresh).finally(() => {
+            button.disabled = false;
+        });
+    });
 }
 
 class ShadowdarkPhaseTracker extends foundry.applications.api.ApplicationV2 {
@@ -346,6 +493,23 @@ function replaceCombatTracker(app, html) {
             button.remove();
         }
     }
+
+    bindCombatHeaderAction(
+        html.querySelector('.encounter-controls [data-action="rollAll"]'),
+        "rollPCsAndAllies",
+        "Roll PCs & Allies",
+        content,
+        combat,
+        () => app.render()
+    );
+    bindCombatHeaderAction(
+        html.querySelector('.encounter-controls [data-action="rollNPC"]'),
+        "setEnemyInitiative",
+        "Set Enemy Initiative",
+        content,
+        combat,
+        () => app.render()
+    );
 
     bindPhaseActions(content, combat, () => app.render());
 }
