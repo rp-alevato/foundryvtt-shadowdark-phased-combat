@@ -2,6 +2,7 @@ const MODULE_ID = "shadowdark-phased-combat";
 const PHASE_FLAG = "phaseState";
 const ACTION_FLAG = "declaredAction";
 
+// Keep the phase names and action values in one place for the UI and phase checks.
 const PHASES = [
     "Declare Actions",
     "Movement",
@@ -11,6 +12,7 @@ const PHASES = [
     "Spells",
 ];
 
+// These are the action choices the GM can assign during Declare Actions.
 const ACTIONS = [
     { value: "ranged", label: "Ranged Attacks", phase: 2 },
     { value: "melee", label: "Melee Attacks", phase: 3 },
@@ -22,16 +24,20 @@ let tracker;
 const updatingCombats = new Set();
 const pendingActionSaves = new Map();
 
+// Prefer Foundry's sorted turn list; fall back to the combatants if it's unavailable.
 function getCombatants(combat) {
     if (Array.isArray(combat.turns)) return combat.turns;
     return Array.from(combat.combatants ?? []);
 }
 
+// Foundry supplies the normal initiative order. This copy only changes tied
+// numeric scores for display, putting allies before enemies without changing combat.
 function getCombatantsForDisplay(combat) {
     const combatants = [...getCombatants(combat)];
     for (let start = 0; start < combatants.length;) {
         const initiative = combatants[start].initiative;
         if (!Number.isFinite(initiative)) {
+            // An unrolled combatant has no initiative tie to resolve.
             start++;
             continue;
         }
@@ -53,21 +59,25 @@ function getCombatantsForDisplay(combat) {
     return combatants;
 }
 
+// Read the saved phase for this round; use Declare Actions if no valid phase is saved.
 function getPhaseIndex(combat) {
     const state = combat.getFlag(MODULE_ID, PHASE_FLAG);
     if (!state || state.round !== combat.round || !Number.isInteger(state.phase)) return 0;
     return Math.min(Math.max(state.phase, 0), PHASES.length - 1);
 }
 
+// Get this combatant's declared action, but only if it was saved for this round.
 function getAction(combatant, round) {
     const state = combatant.getFlag(MODULE_ID, ACTION_FLAG);
     return state?.round === round ? state.action : "";
 }
 
+// Treat hostile tokens as enemies; friendly and neutral tokens are allies.
 function isEnemy(combatant) {
     return combatant.token?.disposition === CONST.TOKEN_DISPOSITIONS.HOSTILE;
 }
 
+// Create one piece of tracker HTML, with optional CSS class and text.
 function makeElement(tag, className, text) {
     const element = document.createElement(tag);
     if (className) element.className = className;
@@ -75,6 +85,7 @@ function makeElement(tag, className, text) {
     return element;
 }
 
+// Collect the combat details the tracker needs, hiding unseen combatants from players.
 function prepareTrackerContext(combat, { includeCombatantControls = false } = {}) {
     if (!combat) return { combat: null, combatants: [] };
 
@@ -88,7 +99,6 @@ function prepareTrackerContext(combat, { includeCombatantControls = false } = {}
             action: getAction(combatant, round),
             hidden: combatant.hidden,
             isDefeated: combatant.isDefeated,
-            isEnemy: isEnemy(combatant),
             canPing: combatant.sceneId === canvas.scene?.id && game.user.hasPermission("PING_CANVAS"),
         }));
 
@@ -101,6 +111,7 @@ function prepareTrackerContext(combat, { includeCombatantControls = false } = {}
     };
 }
 
+// Turn the prepared combat data into the tracker shown to the GM or players.
 function renderTracker(context) {
     const root = makeElement("section", "phased-combat");
     if (!context.combat) {
@@ -110,6 +121,8 @@ function renderTracker(context) {
 
     const { round, phaseIndex, combatants, includeCombatantControls } = context;
     const isGM = game.user.isGM;
+
+    // Show which round and phase the group is currently playing.
     const header = makeElement("header", "phased-combat__header");
     header.append(
         makeElement("p", "phased-combat__round", `Round ${round}`),
@@ -121,10 +134,14 @@ function renderTracker(context) {
         root.append(makeElement("p", "phased-combat__notice", "The GM controls declarations and phase advancement."));
     }
 
+    // Build one list row for each combatant, keeping the supplied initiative order.
     const combatantList = makeElement("ol", "phased-combat__combatants");
+    const actionForPhase = ACTIONS.find(action => action.phase === phaseIndex);
     for (const combatant of combatants) {
-        const actionForPhase = ACTIONS.find(action => action.phase === phaseIndex);
+        // Everyone can act in the first two phases; later phases match the declared action.
         const actsThisPhase = phaseIndex < 2 || combatant.action === actionForPhase?.value;
+
+        // These classes let the CSS highlight active combatants and dim inactive ones.
         const rowClasses = [
             "combatant",
             "phased-combat__combatant",
@@ -136,11 +153,14 @@ function renderTracker(context) {
         const row = makeElement("li", rowClasses);
         row.dataset.combatantId = combatant.id;
 
+        // Show the combatant's name and initiative. The GM can edit initiative in the
+        // standard Combat Tracker; in the separate window, initiative is display-only.
         const rowHeader = makeElement("div", "phased-combat__combatant-header");
         rowHeader.append(makeElement("strong", "name phased-combat__name", combatant.name));
 
         const initiativeDisplay = makeElement("span", "phased-combat__initiative");
         if (Number.isFinite(combatant.initiative)) {
+            // Only whole-number initiatives can be edited; other users just see the value.
             if (includeCombatantControls && isGM && Number.isInteger(combatant.initiative)) {
                 const initiativeInput = makeElement("input", "initiative-input phased-combat__initiative-input");
                 initiativeInput.type = "text";
@@ -157,6 +177,8 @@ function renderTracker(context) {
         }
         rowHeader.append(initiativeDisplay);
 
+        // Add the controls appropriate for this viewer: GMs can hide or defeat a combatant,
+        // while players can pan to it. A ping button is shown when the user can ping it.
         if (includeCombatantControls) {
             const combatantControls = makeElement("div", "combatant-controls phased-combat__combatant-controls");
             if (isGM) {
@@ -200,6 +222,7 @@ function renderTracker(context) {
         }
         row.append(rowHeader);
 
+        // Show the declared action. Only the GM can change it, and only during Declare Actions.
         const actionSelect = document.createElement("select");
         actionSelect.dataset.combatantId = combatant.id;
         actionSelect.disabled = !isGM || phaseIndex !== 0;
@@ -211,11 +234,15 @@ function renderTracker(context) {
         row.append(actionSelect);
         combatantList.append(row);
     }
+
+    // Explain why the list is empty instead of leaving a blank space.
     if (combatants.length === 0) {
         combatantList.append(makeElement("li", "phased-combat__empty", "Add combatants to the active combat."));
     }
     root.append(combatantList);
 
+    // Only the GM gets phase controls. The separate window also has its own enemy
+    // initiative button; the standard tracker uses Foundry's header button instead.
     if (isGM) {
         const controls = makeElement("footer", "phased-combat__controls");
         const nextButton = makeElement(
@@ -225,6 +252,7 @@ function renderTracker(context) {
         );
         nextButton.type = "button";
         nextButton.dataset.phaseAction = "next";
+        // Require an action for everyone before allowing Declare Actions to end.
         nextButton.disabled = phaseIndex === 0 && !combatants.every(combatant =>
             ACTIONS.some(action => action.value === combatant.action)
         );
@@ -245,6 +273,7 @@ function renderTracker(context) {
     return root;
 }
 
+// Check the dropdowns to see whether every combatant has a valid action selected.
 function hasActionsForEveryCombatant(root, combat) {
     const selectedActions = new Map(
         Array.from(root.querySelectorAll("select[data-combatant-id]"), select => [
@@ -257,9 +286,12 @@ function hasActionsForEveryCombatant(root, combat) {
     );
 }
 
+// If you change a choice quickly, save changes in order so an older request can't
+// overwrite your latest choice.
 function queueActionSave(combat, combatant, action, round) {
     const key = `${combat.id}:${combatant.id}`;
     const previous = pendingActionSaves.get(key) ?? Promise.resolve();
+    // A failed save is reported below; still let a newer choice try again.
     const save = previous.catch(() => {}).then(async () => {
         if (ACTIONS.some(option => option.value === action)) {
             await combatant.setFlag(MODULE_ID, ACTION_FLAG, { round, action });
@@ -280,6 +312,7 @@ function queueActionSave(combat, combatant, action, round) {
     return save;
 }
 
+// Save every action currently selected in the GM's dropdowns.
 async function saveActions(root, combat) {
     for (const select of root.querySelectorAll("select[data-combatant-id]")) {
         const combatant = combat.combatants.get(select.dataset.combatantId);
@@ -289,12 +322,22 @@ async function saveActions(root, combat) {
     }
 }
 
+// Save your choices before an initiative or phase change refreshes the tracker.
+async function saveActionsIfDeclaring(root, combat) {
+    if (getPhaseIndex(combat) === 0) await saveActions(root, combat);
+}
+
+// Handle the GM's controls: roll PCs and allies, set enemy initiative, or advance.
 async function handlePhaseAction(action, root, combat, refresh) {
     if (!game.user.isGM || !combat || updatingCombats.has(combat.id)) return;
 
+    // Rolling, changing initiative, and changing phases can refresh the tracker.
+    // Keep GM actions from overlapping while one of those updates is in progress.
     updatingCombats.add(combat.id);
     try {
         if (action === "rollPCsAndAllies") {
+            // Roll only unrolled friendly or neutral combatants that you own.
+            // Foundry performs the roll, so its normal rules and chat messages still apply.
             const allies = getCombatants(combat).filter(combatant =>
                 !isEnemy(combatant) && combatant.isOwner && combatant.initiative === null
             );
@@ -303,26 +346,29 @@ async function handlePhaseAction(action, root, combat, refresh) {
                 return;
             }
 
-            if (getPhaseIndex(combat) === 0) {
-                await saveActions(root, combat);
-            }
+            // Save declarations first in case rolling causes Foundry to redraw the tracker.
+            await saveActionsIfDeclaring(root, combat);
             await combat.rollInitiative(allies.map(combatant => combatant.id));
             await refresh();
             return;
         }
 
         if (action === "setEnemyInitiative") {
+            // Collect hostile combatants; the dialog will assign the same initiative to all.
             const enemies = getCombatants(combat).filter(isEnemy);
             if (enemies.length === 0) {
                 ui.notifications.warn("No hostile combatants were found in this combat.");
                 return;
             }
 
+            // Prefill the dialog only when every enemy already has the same whole-number value.
             const currentInitiatives = enemies.map(combatant => combatant.initiative);
             const sharedInitiative = Number.isInteger(currentInitiatives[0])
                 && currentInitiatives.every(initiative => initiative === currentInitiatives[0])
                 ? currentInitiatives[0]
                 : "";
+
+            // Ask the GM for a whole-number initiative, reusing the shared value when possible.
             const formData = await foundry.applications.api.DialogV2.input({
                 window: { title: "Set Enemy Initiative" },
                 position: { width: 300 },
@@ -336,8 +382,10 @@ async function handlePhaseAction(action, root, combat, refresh) {
                 </div>`,
                 ok: { label: "Apply" },
             });
+            // Closing the dialog cancels without changing anyone's initiative.
             if (!formData) return;
 
+            // Convert the input to a number and reject blanks or fractional values.
             const rawInitiative = String(formData.initiative ?? "").trim();
             const initiative = Number(rawInitiative);
             if (!rawInitiative || !Number.isInteger(initiative)) {
@@ -345,10 +393,10 @@ async function handlePhaseAction(action, root, combat, refresh) {
                 return;
             }
 
-            if (getPhaseIndex(combat) === 0) {
-                await saveActions(root, combat);
-            }
+            // Save declarations before changing initiatives, since that can redraw the tracker.
+            await saveActionsIfDeclaring(root, combat);
 
+            // Update all enemies together, then show the new initiative in the tracker.
             await combat.updateEmbeddedDocuments("Combatant", enemies.map(combatant => ({
                 _id: combatant.id,
                 initiative,
@@ -358,17 +406,20 @@ async function handlePhaseAction(action, root, combat, refresh) {
             return;
         }
 
+        // Ignore button actions that this function does not handle.
         if (action !== "next") return;
         const phaseIndex = getPhaseIndex(combat);
         if (phaseIndex === 0) {
+            // Require an action for every combatant before leaving Declare Actions.
             if (!hasActionsForEveryCombatant(root, combat)) {
                 ui.notifications.warn("Choose an action for every combatant before advancing.");
                 return;
             }
-            await saveActions(root, combat);
+            await saveActionsIfDeclaring(root, combat);
         }
 
         if (phaseIndex === PHASES.length - 1) {
+            // Spells is the last phase: advance Foundry's round and clear this round's actions.
             await combat.nextRound();
             await Promise.all(getCombatants(combat).map(combatant =>
                 combatant.unsetFlag(MODULE_ID, ACTION_FLAG)
@@ -379,12 +430,14 @@ async function handlePhaseAction(action, root, combat, refresh) {
             });
             ui.notifications.info("Round advanced. Action declarations have been cleared.");
         } else {
+            // Otherwise, stay in the same round and save the next phase number.
             await combat.setFlag(MODULE_ID, PHASE_FLAG, {
                 round: combat.round,
                 phase: phaseIndex + 1,
             });
         }
 
+        // Redraw the tracker so everyone sees the updated phase or initiative.
         await refresh();
     } catch (error) {
         console.error(`${MODULE_ID} | Failed to update the phased combat tracker`, error);
@@ -394,6 +447,7 @@ async function handlePhaseAction(action, root, combat, refresh) {
     }
 }
 
+// Make the action dropdowns and phase buttons respond to your selections and clicks.
 function bindPhaseActions(root, combat, refresh) {
     for (const row of root.querySelectorAll(".phased-combat__combatant.is-phase-inactive")) {
         const actionSelect = row.querySelector("select");
@@ -413,6 +467,7 @@ function bindPhaseActions(root, combat, refresh) {
                 const combatant = combat.combatants.get(select.dataset.combatantId);
                 if (!combatant) return;
 
+                // Save each choice now so players can see it before the phase changes.
                 void queueActionSave(combat, combatant, select.value, combat.round).catch(error => {
                     console.error(`${MODULE_ID} | Failed to save an action declaration`, error);
                     ui.notifications.error("Could not save the action declaration. See the console for details.");
@@ -429,6 +484,7 @@ function bindPhaseActions(root, combat, refresh) {
     }
 }
 
+// Keep a header button's icon, but send its click to this module instead of Foundry.
 function bindCombatHeaderAction(button, action, label, root, combat, refresh) {
     if (!button) return;
 
@@ -436,6 +492,7 @@ function bindCombatHeaderAction(button, action, label, root, combat, refresh) {
     button.dataset.tooltip = label;
     button.setAttribute("aria-label", label);
     button.addEventListener("click", event => {
+        // Stop Foundry from running the original Roll All or Roll NPC action.
         event.preventDefault();
         event.stopPropagation();
         button.disabled = true;
@@ -445,6 +502,7 @@ function bindCombatHeaderAction(button, action, label, root, combat, refresh) {
     });
 }
 
+// This Foundry ApplicationV2 wrapper lets the same roster open in its own window.
 class ShadowdarkPhaseTracker extends foundry.applications.api.ApplicationV2 {
     static DEFAULT_OPTIONS = {
         id: "shadowdark-phased-combat-tracker",
@@ -459,23 +517,28 @@ class ShadowdarkPhaseTracker extends foundry.applications.api.ApplicationV2 {
         },
     };
 
+    // Provide the current combat data before Foundry renders the window.
     async _prepareContext() {
         return prepareTrackerContext(game.combat);
     }
 
+    // Build the tracker UI from that data.
     async _renderHTML(context) {
         return renderTracker(context);
     }
 
+    // Put the new tracker UI into the window.
     _replaceHTML(result, content) {
         content.replaceChildren(result);
     }
 
+    // Attach button and dropdown handlers after the window is rendered.
     async _onRender() {
         bindPhaseActions(this.element, game.combat, () => this.render());
     }
 }
 
+// Show the phased roster in Foundry's standard Combat Tracker.
 function replaceCombatTracker(app, html) {
     if (game.system.id !== "shadowdark") return;
 
@@ -486,8 +549,10 @@ function replaceCombatTracker(app, html) {
     const content = renderTracker(prepareTrackerContext(combat, { includeCombatantControls: true }));
     const host = makeElement("li", "phased-combat-host");
     host.append(content);
+    // Keep encounter setup and start/end controls; replace only the combatant list.
     nativeTracker.replaceChildren(host);
 
+    // The phased buttons advance combat instead of Foundry's normal turn navigation.
     for (const button of html.querySelectorAll(".combat-controls [data-action]")) {
         if (["previousRound", "previousTurn", "nextTurn", "nextRound"].includes(button.dataset.action)) {
             button.remove();
@@ -514,6 +579,7 @@ function replaceCombatTracker(app, html) {
     bindPhaseActions(content, combat, () => app.render());
 }
 
+// Open the optional separate tracker window, if you use it.
 async function openTracker() {
     if (game.system.id !== "shadowdark") {
         ui.notifications.warn("Shadowdark Phased Combat can only be used with the Shadowdark system.");
@@ -526,10 +592,12 @@ async function openTracker() {
 
 Hooks.on("renderCombatTracker", replaceCombatTracker);
 
+// Make the window opener available to macros and keep that window up to date.
 Hooks.once("ready", () => {
     const module = game.modules.get(MODULE_ID);
     module.api = { open: openTracker };
 
+    // Refresh the separate window when combatants or the round change.
     const refresh = combatId => {
         if (combatId === game.combat?.id && tracker?.rendered && !updatingCombats.has(combatId)) {
             tracker.render();
