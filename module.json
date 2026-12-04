@@ -1,0 +1,16 @@
+{
+    "id": "shadowdark-phased-combat",
+    "title": "Shadowdark Phased Combat",
+    "description": "A GM-controlled phased combat tracker for the Shadowdark system.",
+    "version": "0.1.0",
+    "compatibility": {
+        "minimum": "14",
+        "verified": "14"
+    },
+    "esmodules": [
+        "scripts/main.js"
+    ],
+    "styles": [
+        "styles/tracker.css"
+    ]
+}
