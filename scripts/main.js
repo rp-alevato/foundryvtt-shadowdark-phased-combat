@@ -201,14 +201,17 @@ function renderTracker(context) {
         nextButton.disabled = phaseIndex === 0 && !combatants.every(combatant =>
             ACTIONS.some(action => action.value === combatant.action)
         );
-        const setEnemyInitiativeButton = makeElement(
-            "button",
-            "phased-combat__enemy-initiative",
-            "Set Enemy Initiative"
-        );
-        setEnemyInitiativeButton.type = "button";
-        setEnemyInitiativeButton.dataset.phaseAction = "setEnemyInitiative";
-        controls.append(nextButton, setEnemyInitiativeButton);
+        controls.append(nextButton);
+        if (!includeCombatantControls) {
+            const setEnemyInitiativeButton = makeElement(
+                "button",
+                "phased-combat__enemy-initiative",
+                "Set Enemy Initiative"
+            );
+            setEnemyInitiativeButton.type = "button";
+            setEnemyInitiativeButton.dataset.phaseAction = "setEnemyInitiative";
+            controls.append(setEnemyInitiativeButton);
+        }
         root.append(controls);
     }
 
@@ -248,6 +251,23 @@ async function handlePhaseAction(action, root, combat, refresh) {
 
     updatingCombats.add(combat.id);
     try {
+        if (action === "rollPCsAndAllies") {
+            const allies = getCombatants(combat).filter(combatant =>
+                !isEnemy(combatant) && combatant.isOwner && combatant.initiative === null
+            );
+            if (allies.length === 0) {
+                ui.notifications.info("No unrolled PCs or allies to roll.");
+                return;
+            }
+
+            if (getPhaseIndex(combat) === 0) {
+                await saveActions(root, combat);
+            }
+            await combat.rollInitiative(allies.map(combatant => combatant.id));
+            await refresh();
+            return;
+        }
+
         if (action === "setEnemyInitiative") {
             const enemies = getCombatants(combat).filter(isEnemy);
             if (enemies.length === 0) {
@@ -357,6 +377,22 @@ function bindPhaseActions(root, combat, refresh) {
     }
 }
 
+function bindCombatHeaderAction(button, action, label, root, combat, refresh) {
+    if (!button) return;
+
+    button.dataset.action = action;
+    button.dataset.tooltip = label;
+    button.setAttribute("aria-label", label);
+    button.addEventListener("click", event => {
+        event.preventDefault();
+        event.stopPropagation();
+        button.disabled = true;
+        void handlePhaseAction(action, root, combat, refresh).finally(() => {
+            button.disabled = false;
+        });
+    });
+}
+
 class ShadowdarkPhaseTracker extends foundry.applications.api.ApplicationV2 {
     static DEFAULT_OPTIONS = {
         id: "shadowdark-phased-combat-tracker",
@@ -405,6 +441,23 @@ function replaceCombatTracker(app, html) {
             button.remove();
         }
     }
+
+    bindCombatHeaderAction(
+        html.querySelector('.encounter-controls [data-action="rollAll"]'),
+        "rollPCsAndAllies",
+        "Roll PCs & Allies",
+        content,
+        combat,
+        () => app.render()
+    );
+    bindCombatHeaderAction(
+        html.querySelector('.encounter-controls [data-action="rollNPC"]'),
+        "setEnemyInitiative",
+        "Set Enemy Initiative",
+        content,
+        combat,
+        () => app.render()
+    );
 
     bindPhaseActions(content, combat, () => app.render());
 }
