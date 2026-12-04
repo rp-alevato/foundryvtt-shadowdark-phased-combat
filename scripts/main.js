@@ -91,9 +91,12 @@ function renderTracker(context) {
 
     const combatantList = makeElement("ol", "phased-combat__combatants");
     for (const combatant of combatants) {
+        const actionForPhase = ACTIONS.find(action => action.phase === phaseIndex);
+        const actsThisPhase = phaseIndex < 2 || combatant.action === actionForPhase?.value;
         const rowClasses = [
             "combatant",
             "phased-combat__combatant",
+            actsThisPhase ? "is-phase-active" : "",
             combatant.hidden ? "hide" : "",
             combatant.isDefeated ? "defeated" : "",
         ].filter(Boolean).join(" ");
@@ -111,44 +114,54 @@ function renderTracker(context) {
                     : String(combatant.initiative)
             )
         );
+        if (actsThisPhase) {
+            const indicator = makeElement("span", "phased-combat__phase-indicator");
+            indicator.setAttribute("role", "img");
+            indicator.setAttribute("aria-label", "Can act this phase");
+            indicator.dataset.tooltip = "Can act this phase";
+            const icon = makeElement("i", "fa-solid fa-check");
+            icon.setAttribute("aria-hidden", "true");
+            indicator.append(icon);
+            rowHeader.append(indicator);
+        }
         if (includeCombatantControls) {
             const combatantControls = makeElement("div", "combatant-controls phased-combat__combatant-controls");
             if (isGM) {
-                    const hiddenButton = makeElement(
-                        "button",
-                        `inline-control combatant-control icon fa-solid fa-eye-slash${combatant.hidden ? " active" : ""}`
-                    );
-                    hiddenButton.type = "button";
-                    hiddenButton.dataset.action = "toggleHidden";
-                    hiddenButton.dataset.tooltip = "";
-                    hiddenButton.setAttribute("aria-label", combatant.hidden ? "Show combatant" : "Hide combatant");
-                    combatantControls.append(hiddenButton);
+                const hiddenButton = makeElement(
+                    "button",
+                    `inline-control combatant-control icon fa-solid fa-eye-slash${combatant.hidden ? " active" : ""}`
+                );
+                hiddenButton.type = "button";
+                hiddenButton.dataset.action = "toggleHidden";
+                hiddenButton.dataset.tooltip = "";
+                hiddenButton.setAttribute("aria-label", combatant.hidden ? "Show combatant" : "Hide combatant");
+                combatantControls.append(hiddenButton);
 
-                    const defeatedButton = makeElement(
-                        "button",
-                        `inline-control combatant-control icon fa-solid fa-skull${combatant.isDefeated ? " active" : ""}`
-                    );
-                    defeatedButton.type = "button";
-                    defeatedButton.dataset.action = "toggleDefeated";
-                    defeatedButton.dataset.tooltip = "";
-                    defeatedButton.setAttribute("aria-label", combatant.isDefeated ? "Unmark defeated" : "Mark defeated");
-                    combatantControls.append(defeatedButton);
+                const defeatedButton = makeElement(
+                    "button",
+                    `inline-control combatant-control icon fa-solid fa-skull${combatant.isDefeated ? " active" : ""}`
+                );
+                defeatedButton.type = "button";
+                defeatedButton.dataset.action = "toggleDefeated";
+                defeatedButton.dataset.tooltip = "";
+                defeatedButton.setAttribute("aria-label", combatant.isDefeated ? "Unmark defeated" : "Mark defeated");
+                combatantControls.append(defeatedButton);
             } else {
-                    const panButton = makeElement("button", "inline-control combatant-control icon fa-solid fa-arrows-to-eye");
-                    panButton.type = "button";
-                    panButton.dataset.action = "panToCombatant";
-                    panButton.dataset.tooltip = "";
-                    panButton.setAttribute("aria-label", "Pan to combatant");
-                    combatantControls.append(panButton);
+                const panButton = makeElement("button", "inline-control combatant-control icon fa-solid fa-arrows-to-eye");
+                panButton.type = "button";
+                panButton.dataset.action = "panToCombatant";
+                panButton.dataset.tooltip = "";
+                panButton.setAttribute("aria-label", "Pan to combatant");
+                combatantControls.append(panButton);
             }
 
             if (combatant.canPing) {
-                    const pingButton = makeElement("button", "inline-control combatant-control icon fa-solid fa-bullseye-arrow");
-                    pingButton.type = "button";
-                    pingButton.dataset.action = "pingCombatant";
-                    pingButton.dataset.tooltip = "";
-                    pingButton.setAttribute("aria-label", "Ping combatant");
-                    combatantControls.append(pingButton);
+                const pingButton = makeElement("button", "inline-control combatant-control icon fa-solid fa-bullseye-arrow");
+                pingButton.type = "button";
+                pingButton.dataset.action = "pingCombatant";
+                pingButton.dataset.tooltip = "";
+                pingButton.setAttribute("aria-label", "Ping combatant");
+                combatantControls.append(pingButton);
             }
             rowHeader.append(combatantControls);
         }
@@ -163,17 +176,6 @@ function renderTracker(context) {
         }
         actionSelect.value = combatant.action;
         row.append(actionSelect);
-
-        let status;
-        if (phaseIndex === 0) status = "Declare an action";
-        else if (phaseIndex === 1) status = "Can move";
-        else {
-            const action = ACTIONS.find(candidate => candidate.phase === phaseIndex);
-            status = combatant.action === action?.value
-                ? "Acts this phase"
-                : "Not selected for this phase";
-        }
-        row.append(makeElement("span", "phased-combat__status", status));
         combatantList.append(row);
     }
     if (combatants.length === 0) {
@@ -190,11 +192,26 @@ function renderTracker(context) {
         );
         nextButton.type = "button";
         nextButton.dataset.phaseAction = "next";
+        nextButton.disabled = phaseIndex === 0 && !combatants.every(combatant =>
+            ACTIONS.some(action => action.value === combatant.action)
+        );
         controls.append(nextButton);
         root.append(controls);
     }
 
     return root;
+}
+
+function hasActionsForEveryCombatant(root, combat) {
+    const selectedActions = new Map(
+        Array.from(root.querySelectorAll("select[data-combatant-id]"), select => [
+            select.dataset.combatantId,
+            select.value,
+        ])
+    );
+    return getCombatants(combat).every(combatant =>
+        ACTIONS.some(action => action.value === selectedActions.get(combatant.id))
+    );
 }
 
 async function saveActions(root, combat) {
@@ -220,7 +237,13 @@ async function handlePhaseAction(action, root, combat, refresh) {
     try {
         if (action !== "next") return;
         const phaseIndex = getPhaseIndex(combat);
-        if (phaseIndex === 0) await saveActions(root, combat);
+        if (phaseIndex === 0) {
+            if (!hasActionsForEveryCombatant(root, combat)) {
+                ui.notifications.warn("Choose an action for every combatant before advancing.");
+                return;
+            }
+            await saveActions(root, combat);
+        }
 
         if (phaseIndex === PHASES.length - 1) {
             await combat.nextRound();
@@ -249,6 +272,17 @@ async function handlePhaseAction(action, root, combat, refresh) {
 }
 
 function bindPhaseActions(root, combat, refresh) {
+    const nextButton = root.querySelector('button[data-phase-action="next"]');
+    if (nextButton && combat && getPhaseIndex(combat) === 0) {
+        const updateNextButton = () => {
+            nextButton.disabled = !hasActionsForEveryCombatant(root, combat);
+        };
+        for (const select of root.querySelectorAll("select[data-combatant-id]")) {
+            select.addEventListener("change", updateNextButton);
+        }
+        updateNextButton();
+    }
+
     for (const button of root.querySelectorAll("button[data-phase-action]")) {
         button.addEventListener("click", () => {
             void handlePhaseAction(button.dataset.phaseAction, root, combat, refresh);

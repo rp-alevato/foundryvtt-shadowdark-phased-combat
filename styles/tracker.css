@@ -51,6 +51,12 @@
     border-radius: 4px;
 }
 
+.combat-sidebar .combat-tracker .phased-combat__combatant.is-phase-active,
+.shadowdark-phased-combat .phased-combat__combatant.is-phase-active {
+    border-left: 4px solid var(--color-border-highlight);
+    background: var(--entry-active-bg, rgba(255, 255, 255, 0.12));
+}
+
 .phased-combat__combatant-header {
     display: flex;
     align-items: baseline;
@@ -62,14 +68,21 @@
     flex: 0 0 auto;
 }
 
+.phased-combat__phase-indicator {
+    display: inline-flex;
+    flex: 0 0 1.2rem;
+    align-items: center;
+    justify-content: center;
+    color: var(--color-text-emphatic);
+}
+
 .phased-combat__name {
     flex: 1 1 auto;
     overflow: hidden;
     text-overflow: ellipsis;
 }
 
-.phased-combat__initiative,
-.phased-combat__status {
+.phased-combat__initiative {
     opacity: 0.8;
 }
 
