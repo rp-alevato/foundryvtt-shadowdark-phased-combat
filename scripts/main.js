@@ -20,6 +20,7 @@ const ACTIONS = [
 
 let tracker;
 const updatingCombats = new Set();
+const pendingActionSaves = new Map();
 
 function getCombatants(combat) {
     if (Array.isArray(combat.turns)) return combat.turns;
@@ -230,18 +231,34 @@ function hasActionsForEveryCombatant(root, combat) {
     );
 }
 
+function queueActionSave(combat, combatant, action, round) {
+    const key = `${combat.id}:${combatant.id}`;
+    const previous = pendingActionSaves.get(key) ?? Promise.resolve();
+    const save = previous.catch(() => {}).then(async () => {
+        if (ACTIONS.some(option => option.value === action)) {
+            await combatant.setFlag(MODULE_ID, ACTION_FLAG, { round, action });
+        } else {
+            await combatant.unsetFlag(MODULE_ID, ACTION_FLAG);
+        }
+    });
+
+    pendingActionSaves.set(key, save);
+    void save.then(
+        () => {
+            if (pendingActionSaves.get(key) === save) pendingActionSaves.delete(key);
+        },
+        () => {
+            if (pendingActionSaves.get(key) === save) pendingActionSaves.delete(key);
+        }
+    );
+    return save;
+}
+
 async function saveActions(root, combat) {
     for (const select of root.querySelectorAll("select[data-combatant-id]")) {
         const combatant = combat.combatants.get(select.dataset.combatantId);
-        if (!combatant) continue;
-
-        if (ACTIONS.some(action => action.value === select.value)) {
-            await combatant.setFlag(MODULE_ID, ACTION_FLAG, {
-                round: combat.round,
-                action: select.value,
-            });
-        } else {
-            await combatant.unsetFlag(MODULE_ID, ACTION_FLAG);
+        if (combatant) {
+            await queueActionSave(combat, combatant, select.value, combat.round);
         }
     }
 }
@@ -365,7 +382,16 @@ function bindPhaseActions(root, combat, refresh) {
             nextButton.disabled = !hasActionsForEveryCombatant(root, combat);
         };
         for (const select of root.querySelectorAll("select[data-combatant-id]")) {
-            select.addEventListener("change", updateNextButton);
+            select.addEventListener("change", () => {
+                updateNextButton();
+                const combatant = combat.combatants.get(select.dataset.combatantId);
+                if (!combatant) return;
+
+                void queueActionSave(combat, combatant, select.value, combat.round).catch(error => {
+                    console.error(`${MODULE_ID} | Failed to save an action declaration`, error);
+                    ui.notifications.error("Could not save the action declaration. See the console for details.");
+                });
+            });
         }
         updateNextButton();
     }
