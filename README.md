@@ -19,4 +19,4 @@ if (!api) {
 }
 ```
 
-The GM can edit integer initiative values inline in the Combat Tracker. During **Declare Actions**, the GM chooses each combatant's action; advancing to the next phase saves those declarations. Other users can view the phase and declarations in the Combat Tracker or standalone window. Completing **Spells** advances the Foundry combat round and clears action choices.
+The GM can edit integer initiative values inline in the Combat Tracker and set a shared initiative for all hostile combatants from the **Set Enemy Initiative** dialog. Players and allies can roll initiative through Foundry as usual; the Combat Tracker sorts combatants by initiative. During **Declare Actions**, the GM chooses each combatant's action; advancing to the next phase saves those declarations. Other users can view the phase and declarations in the Combat Tracker or standalone window. Completing **Spells** advances the Foundry combat round and clears action choices.

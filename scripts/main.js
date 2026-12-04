@@ -37,6 +37,10 @@ function getAction(combatant, round) {
     return state?.round === round ? state.action : "";
 }
 
+function isEnemy(combatant) {
+    return combatant.token?.disposition === CONST.TOKEN_DISPOSITIONS.HOSTILE;
+}
+
 function makeElement(tag, className, text) {
     const element = document.createElement(tag);
     if (className) element.className = className;
@@ -57,6 +61,7 @@ function prepareTrackerContext(combat, { includeCombatantControls = false } = {}
             action: getAction(combatant, round),
             hidden: combatant.hidden,
             isDefeated: combatant.isDefeated,
+            isEnemy: isEnemy(combatant),
             canPing: combatant.sceneId === canvas.scene?.id && game.user.hasPermission("PING_CANVAS"),
         }));
 
@@ -196,7 +201,14 @@ function renderTracker(context) {
         nextButton.disabled = phaseIndex === 0 && !combatants.every(combatant =>
             ACTIONS.some(action => action.value === combatant.action)
         );
-        controls.append(nextButton);
+        const setEnemyInitiativeButton = makeElement(
+            "button",
+            "phased-combat__enemy-initiative",
+            "Set Enemy Initiative"
+        );
+        setEnemyInitiativeButton.type = "button";
+        setEnemyInitiativeButton.dataset.phaseAction = "setEnemyInitiative";
+        controls.append(nextButton, setEnemyInitiativeButton);
         root.append(controls);
     }
 
@@ -236,6 +248,53 @@ async function handlePhaseAction(action, root, combat, refresh) {
 
     updatingCombats.add(combat.id);
     try {
+        if (action === "setEnemyInitiative") {
+            const enemies = getCombatants(combat).filter(isEnemy);
+            if (enemies.length === 0) {
+                ui.notifications.warn("No hostile combatants were found in this combat.");
+                return;
+            }
+
+            const currentInitiatives = enemies.map(combatant => combatant.initiative);
+            const sharedInitiative = Number.isInteger(currentInitiatives[0])
+                && currentInitiatives.every(initiative => initiative === currentInitiatives[0])
+                ? currentInitiatives[0]
+                : "";
+            const formData = await foundry.applications.api.DialogV2.input({
+                window: { title: "Set Enemy Initiative" },
+                position: { width: 300 },
+                content: `<div class="standard-form">
+                    <div class="form-group inline slim">
+                        <label for="phased-combat-enemy-initiative" style="white-space: nowrap;">Enemy Initiative</label>
+                        <div class="form-fields">
+                            <input id="phased-combat-enemy-initiative" name="initiative" type="number" step="1" value="${sharedInitiative}" required autofocus>
+                        </div>
+                    </div>
+                </div>`,
+                ok: { label: "Apply" },
+            });
+            if (!formData) return;
+
+            const rawInitiative = String(formData.initiative ?? "").trim();
+            const initiative = Number(rawInitiative);
+            if (!rawInitiative || !Number.isInteger(initiative)) {
+                ui.notifications.warn("Enter a whole-number initiative for the enemies.");
+                return;
+            }
+
+            if (getPhaseIndex(combat) === 0) {
+                await saveActions(root, combat);
+            }
+
+            await combat.updateEmbeddedDocuments("Combatant", enemies.map(combatant => ({
+                _id: combatant.id,
+                initiative,
+            })));
+            ui.notifications.info(`Set initiative to ${initiative} for ${enemies.length} enemies.`);
+            await refresh();
+            return;
+        }
+
         if (action !== "next") return;
         const phaseIndex = getPhaseIndex(combat);
         if (phaseIndex === 0) {
