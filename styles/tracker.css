@@ -57,6 +57,13 @@
     background: var(--entry-active-bg, rgba(255, 255, 255, 0.12));
 }
 
+.combat-sidebar .combat-tracker .phased-combat__combatant.is-phase-inactive:not(.hide):not(.defeated) .phased-combat__name,
+.combat-sidebar .combat-tracker .phased-combat__combatant.is-phase-inactive:not(.hide):not(.defeated) .phased-combat__initiative,
+.shadowdark-phased-combat .phased-combat__combatant.is-phase-inactive:not(.hide):not(.defeated) .phased-combat__name,
+.shadowdark-phased-combat .phased-combat__combatant.is-phase-inactive:not(.hide):not(.defeated) .phased-combat__initiative {
+    color: var(--phase-inactive-text-color);
+}
+
 .phased-combat__combatant-header {
     display: flex;
     align-items: baseline;

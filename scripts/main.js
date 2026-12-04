@@ -97,6 +97,7 @@ function renderTracker(context) {
             "combatant",
             "phased-combat__combatant",
             actsThisPhase ? "is-phase-active" : "",
+            !actsThisPhase ? "is-phase-inactive" : "",
             combatant.hidden ? "hide" : "",
             combatant.isDefeated ? "defeated" : "",
         ].filter(Boolean).join(" ");
@@ -272,6 +273,13 @@ async function handlePhaseAction(action, root, combat, refresh) {
 }
 
 function bindPhaseActions(root, combat, refresh) {
+    for (const row of root.querySelectorAll(".phased-combat__combatant.is-phase-inactive")) {
+        const actionSelect = row.querySelector("select");
+        if (actionSelect) {
+            row.style.setProperty("--phase-inactive-text-color", getComputedStyle(actionSelect).color);
+        }
+    }
+
     const nextButton = root.querySelector('button[data-phase-action="next"]');
     if (nextButton && combat && getPhaseIndex(combat) === 0) {
         const updateNextButton = () => {
