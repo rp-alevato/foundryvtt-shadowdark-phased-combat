@@ -27,7 +27,8 @@ to see their labels:
   assigns the entered integer initiative to every combatant with a hostile
   token disposition.
 
-Foundry sorts the tracker by initiative. The GM can also click an integer
+The tracker follows Foundry's initiative order. When a PC or ally ties an
+enemy's initiative, allies appear first; the GM can also click an integer
 initiative value in the roster to edit it directly.
 
 ## Action phases

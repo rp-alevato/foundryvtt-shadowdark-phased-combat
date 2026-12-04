@@ -27,6 +27,32 @@ function getCombatants(combat) {
     return Array.from(combat.combatants ?? []);
 }
 
+function getCombatantsForDisplay(combat) {
+    const combatants = [...getCombatants(combat)];
+    for (let start = 0; start < combatants.length;) {
+        const initiative = combatants[start].initiative;
+        if (!Number.isFinite(initiative)) {
+            start++;
+            continue;
+        }
+
+        let end = start + 1;
+        while (end < combatants.length && combatants[end].initiative === initiative) end++;
+
+        const tiedCombatants = combatants.slice(start, end);
+        if (tiedCombatants.some(isEnemy) && tiedCombatants.some(combatant => !isEnemy(combatant))) {
+            combatants.splice(
+                start,
+                tiedCombatants.length,
+                ...tiedCombatants.filter(combatant => !isEnemy(combatant)),
+                ...tiedCombatants.filter(isEnemy)
+            );
+        }
+        start = end;
+    }
+    return combatants;
+}
+
 function getPhaseIndex(combat) {
     const state = combat.getFlag(MODULE_ID, PHASE_FLAG);
     if (!state || state.round !== combat.round || !Number.isInteger(state.phase)) return 0;
@@ -53,7 +79,7 @@ function prepareTrackerContext(combat, { includeCombatantControls = false } = {}
     if (!combat) return { combat: null, combatants: [] };
 
     const round = combat.round;
-    const combatants = getCombatants(combat)
+    const combatants = getCombatantsForDisplay(combat)
         .filter(combatant => game.user.isGM || combatant.visible)
         .map(combatant => ({
             id: combatant.id,
