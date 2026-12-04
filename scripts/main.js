@@ -19,6 +19,7 @@ const ACTIONS = [
 ];
 
 let tracker;
+const updatingCombats = new Set();
 
 function getCombatants(combat) {
     if (Array.isArray(combat.turns)) return combat.turns;
@@ -43,9 +44,219 @@ function makeElement(tag, className, text) {
     return element;
 }
 
-class ShadowdarkPhaseTracker extends foundry.applications.api.ApplicationV2 {
-    _isUpdating = false;
+function prepareTrackerContext(combat, { includeCombatantControls = false } = {}) {
+    if (!combat) return { combat: null, combatants: [] };
 
+    const round = combat.round;
+    const combatants = getCombatants(combat)
+        .filter(combatant => game.user.isGM || combatant.visible)
+        .map(combatant => ({
+            id: combatant.id,
+            name: combatant.name,
+            initiative: combatant.initiative,
+            action: getAction(combatant, round),
+            hidden: combatant.hidden,
+            isDefeated: combatant.isDefeated,
+            canPing: combatant.sceneId === canvas.scene?.id && game.user.hasPermission("PING_CANVAS"),
+        }));
+
+    return {
+        combat,
+        round,
+        phaseIndex: getPhaseIndex(combat),
+        combatants,
+        includeCombatantControls,
+    };
+}
+
+function renderTracker(context) {
+    const root = makeElement("section", "phased-combat");
+    if (!context.combat) {
+        root.append(makeElement("p", "phased-combat__empty", "Start a combat to use the tracker."));
+        return root;
+    }
+
+    const { round, phaseIndex, combatants, includeCombatantControls } = context;
+    const isGM = game.user.isGM;
+    const header = makeElement("header", "phased-combat__header");
+    header.append(
+        makeElement("p", "phased-combat__round", `Round ${round}`),
+        makeElement("h2", "phased-combat__phase", PHASES[phaseIndex])
+    );
+    root.append(header);
+
+    if (!isGM) {
+        root.append(makeElement("p", "phased-combat__notice", "The GM controls declarations and phase advancement."));
+    }
+
+    const combatantList = makeElement("ol", "phased-combat__combatants");
+    for (const combatant of combatants) {
+        const rowClasses = [
+            "combatant",
+            "phased-combat__combatant",
+            combatant.hidden ? "hide" : "",
+            combatant.isDefeated ? "defeated" : "",
+        ].filter(Boolean).join(" ");
+        const row = makeElement("li", rowClasses);
+        row.dataset.combatantId = combatant.id;
+
+        const rowHeader = makeElement("div", "phased-combat__combatant-header");
+        rowHeader.append(
+            makeElement("strong", "name phased-combat__name", combatant.name),
+            makeElement(
+                "span",
+                "phased-combat__initiative",
+                combatant.initiative === null || combatant.initiative === undefined
+                    ? "-"
+                    : String(combatant.initiative)
+            )
+        );
+        if (includeCombatantControls) {
+            const combatantControls = makeElement("div", "combatant-controls phased-combat__combatant-controls");
+            if (isGM) {
+                    const hiddenButton = makeElement(
+                        "button",
+                        `inline-control combatant-control icon fa-solid fa-eye-slash${combatant.hidden ? " active" : ""}`
+                    );
+                    hiddenButton.type = "button";
+                    hiddenButton.dataset.action = "toggleHidden";
+                    hiddenButton.dataset.tooltip = "";
+                    hiddenButton.setAttribute("aria-label", combatant.hidden ? "Show combatant" : "Hide combatant");
+                    combatantControls.append(hiddenButton);
+
+                    const defeatedButton = makeElement(
+                        "button",
+                        `inline-control combatant-control icon fa-solid fa-skull${combatant.isDefeated ? " active" : ""}`
+                    );
+                    defeatedButton.type = "button";
+                    defeatedButton.dataset.action = "toggleDefeated";
+                    defeatedButton.dataset.tooltip = "";
+                    defeatedButton.setAttribute("aria-label", combatant.isDefeated ? "Unmark defeated" : "Mark defeated");
+                    combatantControls.append(defeatedButton);
+            } else {
+                    const panButton = makeElement("button", "inline-control combatant-control icon fa-solid fa-arrows-to-eye");
+                    panButton.type = "button";
+                    panButton.dataset.action = "panToCombatant";
+                    panButton.dataset.tooltip = "";
+                    panButton.setAttribute("aria-label", "Pan to combatant");
+                    combatantControls.append(panButton);
+            }
+
+            if (combatant.canPing) {
+                    const pingButton = makeElement("button", "inline-control combatant-control icon fa-solid fa-bullseye-arrow");
+                    pingButton.type = "button";
+                    pingButton.dataset.action = "pingCombatant";
+                    pingButton.dataset.tooltip = "";
+                    pingButton.setAttribute("aria-label", "Ping combatant");
+                    combatantControls.append(pingButton);
+            }
+            rowHeader.append(combatantControls);
+        }
+        row.append(rowHeader);
+
+        const actionSelect = document.createElement("select");
+        actionSelect.dataset.combatantId = combatant.id;
+        actionSelect.disabled = !isGM || phaseIndex !== 0;
+        actionSelect.add(new Option("Choose an action...", ""));
+        for (const action of ACTIONS) {
+            actionSelect.add(new Option(action.label, action.value));
+        }
+        actionSelect.value = combatant.action;
+        row.append(actionSelect);
+
+        let status;
+        if (phaseIndex === 0) status = "Declare an action";
+        else if (phaseIndex === 1) status = "Can move";
+        else {
+            const action = ACTIONS.find(candidate => candidate.phase === phaseIndex);
+            status = combatant.action === action?.value
+                ? "Acts this phase"
+                : "Not selected for this phase";
+        }
+        row.append(makeElement("span", "phased-combat__status", status));
+        combatantList.append(row);
+    }
+    if (combatants.length === 0) {
+        combatantList.append(makeElement("li", "phased-combat__empty", "Add combatants to the active combat."));
+    }
+    root.append(combatantList);
+
+    if (isGM) {
+        const controls = makeElement("footer", "phased-combat__controls");
+        const nextButton = makeElement(
+            "button",
+            "primary",
+            phaseIndex === PHASES.length - 1 ? "Finish Round" : "Next Phase"
+        );
+        nextButton.type = "button";
+        nextButton.dataset.phaseAction = "next";
+        controls.append(nextButton);
+        root.append(controls);
+    }
+
+    return root;
+}
+
+async function saveActions(root, combat) {
+    for (const select of root.querySelectorAll("select[data-combatant-id]")) {
+        const combatant = combat.combatants.get(select.dataset.combatantId);
+        if (!combatant) continue;
+
+        if (ACTIONS.some(action => action.value === select.value)) {
+            await combatant.setFlag(MODULE_ID, ACTION_FLAG, {
+                round: combat.round,
+                action: select.value,
+            });
+        } else {
+            await combatant.unsetFlag(MODULE_ID, ACTION_FLAG);
+        }
+    }
+}
+
+async function handlePhaseAction(action, root, combat, refresh) {
+    if (!game.user.isGM || !combat || updatingCombats.has(combat.id)) return;
+
+    updatingCombats.add(combat.id);
+    try {
+        if (action !== "next") return;
+        const phaseIndex = getPhaseIndex(combat);
+        if (phaseIndex === 0) await saveActions(root, combat);
+
+        if (phaseIndex === PHASES.length - 1) {
+            await combat.nextRound();
+            await Promise.all(getCombatants(combat).map(combatant =>
+                combatant.unsetFlag(MODULE_ID, ACTION_FLAG)
+            ));
+            await combat.setFlag(MODULE_ID, PHASE_FLAG, {
+                round: combat.round,
+                phase: 0,
+            });
+            ui.notifications.info("Round advanced. Action declarations have been cleared.");
+        } else {
+            await combat.setFlag(MODULE_ID, PHASE_FLAG, {
+                round: combat.round,
+                phase: phaseIndex + 1,
+            });
+        }
+
+        await refresh();
+    } catch (error) {
+        console.error(`${MODULE_ID} | Failed to update the phased combat tracker`, error);
+        ui.notifications.error("Could not update the phased combat tracker. See the console for details.");
+    } finally {
+        updatingCombats.delete(combat.id);
+    }
+}
+
+function bindPhaseActions(root, combat, refresh) {
+    for (const button of root.querySelectorAll("button[data-phase-action]")) {
+        button.addEventListener("click", () => {
+            void handlePhaseAction(button.dataset.phaseAction, root, combat, refresh);
+        });
+    }
+}
+
+class ShadowdarkPhaseTracker extends foundry.applications.api.ApplicationV2 {
     static DEFAULT_OPTIONS = {
         id: "shadowdark-phased-combat-tracker",
         classes: ["shadowdark-phased-combat"],
@@ -60,128 +271,11 @@ class ShadowdarkPhaseTracker extends foundry.applications.api.ApplicationV2 {
     };
 
     async _prepareContext() {
-        const combat = game.combat;
-        if (!combat) return { combat: null, combatants: [] };
-
-        const round = combat.round;
-        const combatants = getCombatants(combat).map(combatant => ({
-            id: combatant.id,
-            name: combatant.name,
-            initiative: combatant.initiative,
-            action: getAction(combatant, round),
-        }));
-
-        return {
-            combat,
-            round,
-            phaseIndex: getPhaseIndex(combat),
-            combatants,
-        };
+        return prepareTrackerContext(game.combat);
     }
 
     async _renderHTML(context) {
-        const root = makeElement("section", "phased-combat");
-        if (!context.combat) {
-            root.append(makeElement("p", "phased-combat__empty", "Start a combat to use the tracker."));
-            return root;
-        }
-
-        const { combat, round, phaseIndex, combatants } = context;
-        const isGM = game.user.isGM;
-        const currentPhase = PHASES[phaseIndex];
-        const header = makeElement("header", "phased-combat__header");
-        header.append(
-            makeElement("p", "phased-combat__round", `Round ${round}`),
-            makeElement("h2", "phased-combat__phase", currentPhase),
-            makeElement("p", "phased-combat__phase-count", `Phase ${phaseIndex + 1} of ${PHASES.length}`)
-        );
-        root.append(header);
-
-        const phaseList = makeElement("ol", "phased-combat__phases");
-        for (const [index, phase] of PHASES.entries()) {
-            const item = makeElement("li", index === phaseIndex ? "is-current" : "", phase);
-            phaseList.append(item);
-        }
-        root.append(phaseList);
-
-        if (!isGM) {
-            root.append(makeElement("p", "phased-combat__notice", "The GM controls declarations and phase advancement."));
-        }
-
-        const table = makeElement("table", "phased-combat__table");
-        const head = document.createElement("thead");
-        const headerRow = document.createElement("tr");
-        for (const label of ["Combatant", "Initiative", "Declared action", "This phase"]) {
-            headerRow.append(makeElement("th", "", label));
-        }
-        head.append(headerRow);
-        table.append(head);
-
-        const body = document.createElement("tbody");
-        for (const combatant of combatants) {
-            const row = document.createElement("tr");
-            row.append(makeElement("td", "phased-combat__name", combatant.name));
-            row.append(makeElement(
-                "td",
-                "phased-combat__initiative",
-                combatant.initiative === null || combatant.initiative === undefined
-                    ? "-"
-                    : String(combatant.initiative)
-            ));
-
-            const actionCell = document.createElement("td");
-            const actionSelect = document.createElement("select");
-            actionSelect.dataset.combatantId = combatant.id;
-            actionSelect.disabled = !isGM || phaseIndex !== 0;
-            const emptyOption = new Option("Choose an action...", "");
-            actionSelect.add(emptyOption);
-            for (const action of ACTIONS) {
-                actionSelect.add(new Option(action.label, action.value));
-            }
-            actionSelect.value = combatant.action;
-            actionCell.append(actionSelect);
-            row.append(actionCell);
-
-            let status;
-            if (phaseIndex === 0) status = "Declare an action";
-            else if (phaseIndex === 1) status = "Can move";
-            else {
-                const action = ACTIONS.find(candidate => candidate.phase === phaseIndex);
-                status = combatant.action === action?.value
-                    ? "Acts this phase"
-                    : "Not selected for this phase";
-            }
-            row.append(makeElement("td", "phased-combat__status", status));
-            body.append(row);
-        }
-        table.append(body);
-        root.append(table);
-
-        if (combatants.length === 0) {
-            root.append(makeElement("p", "phased-combat__empty", "Add combatants to the active combat."));
-        }
-
-        if (isGM) {
-            const controls = makeElement("footer", "phased-combat__controls");
-            if (phaseIndex === 0) {
-                const saveButton = makeElement("button", "", "Save Actions");
-                saveButton.type = "button";
-                saveButton.dataset.action = "save";
-                controls.append(saveButton);
-            }
-
-            const nextButton = makeElement(
-                "button",
-                "primary",
-                phaseIndex === PHASES.length - 1 ? "Finish Round" : "Next Phase"
-            );
-            nextButton.type = "button";
-            nextButton.dataset.action = "next";
-            controls.append(nextButton);
-            root.append(controls);
-        }
-
-        return root;
+        return renderTracker(context);
     }
 
     _replaceHTML(result, content) {
@@ -189,72 +283,29 @@ class ShadowdarkPhaseTracker extends foundry.applications.api.ApplicationV2 {
     }
 
     async _onRender() {
-        for (const button of this.element.querySelectorAll("button[data-action]")) {
-            button.addEventListener("click", () => this.#handleAction(button.dataset.action));
+        bindPhaseActions(this.element, game.combat, () => this.render());
+    }
+}
+
+function replaceCombatTracker(app, html) {
+    if (game.system.id !== "shadowdark") return;
+
+    const nativeTracker = html.querySelector(".combat-tracker");
+    if (!nativeTracker) return;
+
+    const combat = app.viewed;
+    const content = renderTracker(prepareTrackerContext(combat, { includeCombatantControls: true }));
+    const host = makeElement("li", "phased-combat-host");
+    host.append(content);
+    nativeTracker.replaceChildren(host);
+
+    for (const button of html.querySelectorAll(".combat-controls [data-action]")) {
+        if (["previousRound", "previousTurn", "nextTurn", "nextRound"].includes(button.dataset.action)) {
+            button.remove();
         }
     }
 
-    async #saveActions() {
-        const combat = game.combat;
-        const selects = this.element.querySelectorAll("select[data-combatant-id]");
-        for (const select of selects) {
-            const combatant = combat.combatants.get(select.dataset.combatantId);
-            if (!combatant) continue;
-
-            if (ACTIONS.some(action => action.value === select.value)) {
-                await combatant.setFlag(MODULE_ID, ACTION_FLAG, {
-                    round: combat.round,
-                    action: select.value,
-                });
-            } else {
-                await combatant.unsetFlag(MODULE_ID, ACTION_FLAG);
-            }
-        }
-    }
-
-    async #handleAction(action) {
-        const combat = game.combat;
-        if (!game.user.isGM || !combat || this._isUpdating) return;
-
-        this._isUpdating = true;
-        try {
-            if (action === "save") {
-                if (getPhaseIndex(combat) !== 0) return;
-                await this.#saveActions();
-                ui.notifications.info("Action declarations saved.");
-                await this.render();
-                return;
-            }
-
-            if (action !== "next") return;
-            const phaseIndex = getPhaseIndex(combat);
-            if (phaseIndex === 0) await this.#saveActions();
-
-            if (phaseIndex === PHASES.length - 1) {
-                await combat.nextRound();
-                await Promise.all(getCombatants(combat).map(combatant =>
-                    combatant.unsetFlag(MODULE_ID, ACTION_FLAG)
-                ));
-                await combat.setFlag(MODULE_ID, PHASE_FLAG, {
-                    round: combat.round,
-                    phase: 0,
-                });
-                ui.notifications.info("Round advanced. Action declarations have been cleared.");
-            } else {
-                await combat.setFlag(MODULE_ID, PHASE_FLAG, {
-                    round: combat.round,
-                    phase: phaseIndex + 1,
-                });
-            }
-
-            await this.render();
-        } catch (error) {
-            console.error(`${MODULE_ID} | Failed to update the phased combat tracker`, error);
-            ui.notifications.error("Could not update the phased combat tracker. See the console for details.");
-        } finally {
-            this._isUpdating = false;
-        }
-    }
+    bindPhaseActions(content, combat, () => app.render());
 }
 
 async function openTracker() {
@@ -267,12 +318,14 @@ async function openTracker() {
     await tracker.render({ force: true });
 }
 
+Hooks.on("renderCombatTracker", replaceCombatTracker);
+
 Hooks.once("ready", () => {
     const module = game.modules.get(MODULE_ID);
     module.api = { open: openTracker };
 
     const refresh = combatId => {
-        if (combatId === game.combat?.id && tracker?.rendered && !tracker._isUpdating) {
+        if (combatId === game.combat?.id && tracker?.rendered && !updatingCombats.has(combatId)) {
             tracker.render();
         }
     };

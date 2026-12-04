@@ -1,73 +1,91 @@
-.shadowdark-phased-combat .phased-combat {
-    display: flex;
-    flex-direction: column;
-    gap: 1rem;
-    padding: 1rem;
-}
-
-.shadowdark-phased-combat .phased-combat__header {
-    display: grid;
-    grid-template-columns: 1fr auto;
-    align-items: baseline;
-    gap: 0.25rem 1rem;
-}
-
-.shadowdark-phased-combat .phased-combat__round,
-.shadowdark-phased-combat .phased-combat__phase-count {
-    margin: 0;
-    opacity: 0.8;
-}
-
-.shadowdark-phased-combat .phased-combat__phase {
-    grid-column: 1;
-    margin: 0;
-}
-
-.shadowdark-phased-combat .phased-combat__phase-count {
-    grid-column: 2;
-    grid-row: 2;
-}
-
-.shadowdark-phased-combat .phased-combat__phases {
-    display: grid;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-    gap: 0.25rem;
+.phased-combat-host {
     list-style: none;
     margin: 0;
     padding: 0;
 }
 
-.shadowdark-phased-combat .phased-combat__phases li {
+.phased-combat {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+    list-style: none;
+    margin: 0;
+    padding: 0.5rem;
+}
+
+.phased-combat__header {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+}
+
+.phased-combat__round {
+    margin: 0;
+    opacity: 0.8;
+}
+
+.phased-combat__phase {
+    margin: 0;
+    font-size: 2rem;
+    line-height: 1.2;
+    white-space: nowrap;
+}
+
+.phased-combat__combatants {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.combat-sidebar .combat-tracker .phased-combat__combatant,
+.shadowdark-phased-combat .phased-combat__combatant {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.35rem;
+    padding: 0.5rem;
     border: 1px solid var(--color-border-light-2);
     border-radius: 4px;
-    padding: 0.5rem 0.25rem;
-    text-align: center;
-    font-size: 0.8rem;
 }
 
-.shadowdark-phased-combat .phased-combat__phases li.is-current {
-    border-color: var(--color-border-highlight);
-    background: var(--color-cool-5);
-    color: var(--color-light-1);
-    font-weight: bold;
-}
-
-.shadowdark-phased-combat .phased-combat__table {
-    width: 100%;
-}
-
-.shadowdark-phased-combat .phased-combat__table select {
-    width: 100%;
-}
-
-.shadowdark-phased-combat .phased-combat__controls {
+.phased-combat__combatant-header {
     display: flex;
-    justify-content: flex-end;
+    align-items: baseline;
+    justify-content: space-between;
     gap: 0.5rem;
 }
 
-.shadowdark-phased-combat .phased-combat__empty,
-.shadowdark-phased-combat .phased-combat__notice {
+.phased-combat__combatant-controls {
+    flex: 0 0 auto;
+}
+
+.phased-combat__name {
+    flex: 1 1 auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.phased-combat__initiative,
+.phased-combat__status {
+    opacity: 0.8;
+}
+
+.phased-combat__combatant select {
+    width: 100%;
+    min-width: 0;
+}
+
+.phased-combat__controls {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.4rem;
+}
+
+.phased-combat__empty,
+.phased-combat__notice {
     margin: 0;
     opacity: 0.8;
 }
