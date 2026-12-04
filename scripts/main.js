@@ -104,26 +104,26 @@ function renderTracker(context) {
         row.dataset.combatantId = combatant.id;
 
         const rowHeader = makeElement("div", "phased-combat__combatant-header");
-        rowHeader.append(
-            makeElement("strong", "name phased-combat__name", combatant.name),
-            makeElement(
-                "span",
-                "phased-combat__initiative",
-                combatant.initiative === null || combatant.initiative === undefined
-                    ? "-"
-                    : String(combatant.initiative)
-            )
-        );
-        if (actsThisPhase) {
-            const indicator = makeElement("span", "phased-combat__phase-indicator");
-            indicator.setAttribute("role", "img");
-            indicator.setAttribute("aria-label", "Can act this phase");
-            indicator.dataset.tooltip = "Can act this phase";
-            const icon = makeElement("i", "fa-solid fa-check");
-            icon.setAttribute("aria-hidden", "true");
-            indicator.append(icon);
-            rowHeader.append(indicator);
+        rowHeader.append(makeElement("strong", "name phased-combat__name", combatant.name));
+
+        const initiativeDisplay = makeElement("span", "phased-combat__initiative");
+        if (Number.isFinite(combatant.initiative)) {
+            if (includeCombatantControls && isGM && Number.isInteger(combatant.initiative)) {
+                const initiativeInput = makeElement("input", "initiative-input phased-combat__initiative-input");
+                initiativeInput.type = "text";
+                initiativeInput.inputMode = "numeric";
+                initiativeInput.pattern = "^[+=\\-]?\\d*";
+                initiativeInput.value = String(combatant.initiative);
+                initiativeInput.setAttribute("aria-label", `Initiative for ${combatant.name}`);
+                initiativeDisplay.append(initiativeInput);
+            } else {
+                initiativeDisplay.textContent = String(combatant.initiative);
+            }
+        } else {
+            initiativeDisplay.textContent = "-";
         }
+        rowHeader.append(initiativeDisplay);
+
         if (includeCombatantControls) {
             const combatantControls = makeElement("div", "combatant-controls phased-combat__combatant-controls");
             if (isGM) {

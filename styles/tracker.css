@@ -68,14 +68,6 @@
     flex: 0 0 auto;
 }
 
-.phased-combat__phase-indicator {
-    display: inline-flex;
-    flex: 0 0 1.2rem;
-    align-items: center;
-    justify-content: center;
-    color: var(--color-text-emphatic);
-}
-
 .phased-combat__name {
     flex: 1 1 auto;
     overflow: hidden;
@@ -84,6 +76,13 @@
 
 .phased-combat__initiative {
     opacity: 0.8;
+}
+
+.phased-combat__initiative-input {
+    width: 2rem;
+    min-width: 0;
+    padding: 0.1rem 0.1rem;
+    text-align: center;
 }
 
 .phased-combat__combatant select {
