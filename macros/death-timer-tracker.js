@@ -1,5 +1,5 @@
 if (!game.user.isGM) {
-    ui.notifications.warn("Only a GM can use the Death Timer Tracker.");
+    ui.notifications.error("Only a GM can use the Death Timer Tracker.");
     return;
 }
 
@@ -143,9 +143,6 @@ class DeathTimerTracker extends foundry.applications.api.ApplicationV2 {
             tickedTimers.forEach(timer => timer.rounds--);
             await game.user.setFlag(MODULE_ID, FLAG_KEY, timers);
             await this.render();
-            ui.notifications.info(tickedTimers.length
-                ? `Ticked ${tickedTimers.length} timer${tickedTimers.length === 1 ? "" : "s"}.`
-                : "There are no unexpired timers to tick.");
         });
 
         this.element.querySelector('[data-action="add"]')?.addEventListener("submit", async event => {
@@ -161,13 +158,12 @@ class DeathTimerTracker extends foundry.applications.api.ApplicationV2 {
                 || medicDC < 0
                 || !["con", "d3"].includes(rollMethod)
             ) {
-                ui.notifications.warn("Select a character, enter a valid Stabil. DC, and choose a roll.");
+                ui.notifications.error("Select a character, enter a valid Stabil. DC, and choose a roll.");
                 return;
             }
 
             let formula = "1d3";
             let rollData = {};
-            let rollLabel = "1d3";
             if (rollMethod === "con") {
                 const conMod = actor.system.abilities.con.mod;
                 if (!Number.isFinite(conMod)) {
@@ -176,7 +172,6 @@ class DeathTimerTracker extends foundry.applications.api.ApplicationV2 {
                 }
                 formula = "1d4 + @con";
                 rollData = { con: conMod };
-                rollLabel = `1d4 + CON (${conMod >= 0 ? "+" : ""}${conMod})`;
             }
             const roll = await new Roll(formula, rollData).evaluate();
             if (!Number.isFinite(roll.total)) {
@@ -195,7 +190,6 @@ class DeathTimerTracker extends foundry.applications.api.ApplicationV2 {
             });
             await game.user.setFlag(MODULE_ID, FLAG_KEY, timers);
             await this.render();
-            ui.notifications.info(`Added ${rounds} round${rounds === 1 ? "" : "s"} for ${actor.name} (${rollLabel}).`);
         });
 
         this.element.querySelectorAll('[data-action="remove"]').forEach(button => {
@@ -204,13 +198,12 @@ class DeathTimerTracker extends foundry.applications.api.ApplicationV2 {
                 if (!timers) return;
                 const index = timers.findIndex(timer => timer.id === button.dataset.timerId);
                 if (index < 0) {
-                    ui.notifications.warn("That timer no longer exists.");
+                    ui.notifications.error("That timer no longer exists.");
                     return;
                 }
 
-                const [removed] = timers.splice(index, 1);
+                timers.splice(index, 1);
                 await game.user.setFlag(MODULE_ID, FLAG_KEY, timers);
-                ui.notifications.info(`Removed the timer for ${removed.name}.`);
                 await this.render();
             });
         });
