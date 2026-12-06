@@ -55,6 +55,24 @@ order.
 After **Spells**, **Finish Round** advances the Foundry combat round and clears
 the declarations for the next round.
 
+## Death Timer Tracker POC
+
+A standalone Script Macro is available at
+[`macros/death-timer-tracker.js`](./macros/death-timer-tracker.js). Create a
+Script Macro in Foundry, paste in that file's contents, and run it as a GM.
+It opens a tracker window with a character selector, a **Stabil. DC** field,
+and buttons to create a timer by rolling **1d4 + CON** or **1d3**. The first
+roll uses the selected character's CON modifier; either result has a minimum
+of 1 round. The table shows each timer's character, DC, remaining **Rounds**
+(hover for “combat rounds remaining”), and **Actions** as the last column.
+Each timer has a **Remove** button. A **Tick Timers** button is at the bottom.
+Run the macro again to reopen the tracker if you close its window. Timers at
+zero remain visible as **EXPIRED**.
+
+The macro works independently of combat. It saves entries on the current GM
+user, so they persist between sessions and remain private, but each GM has a
+separate set of timers.
+
 ## Player access
 
 Players can view the current phase, visible combatants, and action declarations
