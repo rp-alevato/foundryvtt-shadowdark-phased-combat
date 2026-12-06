@@ -1,38 +1,3 @@
-// Add one entry per roll prompt. Empty UUID lists use all world RollTables.
-const TABLE_ROLLS = [
-	{
-		label: "Threat Roll",
-		uuids: [
-			// "RollTable.IKbSTF90UMkAz9P1",
-            // "RollTable.5GneIVte3cmO2xu7",
-		],
-	},
-	{
-		label: "Light Roll 1",
-		uuids: [
-			// "RollTable.WxAXBspXMfk7FmrD",
-            // "RollTable.LW5bCxtyQAlar3l8",
-		],
-	},
-	{
-		label: "Light Roll 2",
-		uuids: [
-			// "RollTable.WxAXBspXMfk7FmrD",
-            // "RollTable.LW5bCxtyQAlar3l8",
-		],
-	},
-	{
-		label: "Light Roll 3",
-		uuids: [
-			// "RollTable.WxAXBspXMfk7FmrD",
-            // "RollTable.LW5bCxtyQAlar3l8",
-		],
-	},
-];
-
-const ROUND_SECONDS = 600;
-const JOURNAL_FOLDER_NAME = "Campaign Log"; // Set this to the exact Journal folder name in each world.
-const JOURNAL_PAGE_NAME = "Round Log";
 const ROUND_NUMBER_FLAG = "roundNumber";
 
 (async () => {
@@ -40,8 +5,35 @@ const ROUND_NUMBER_FLAG = "roundNumber";
 		ui.notifications.error("Only a GM can advance world time.");
 		return;
 	}
-	if (!JOURNAL_FOLDER_NAME.trim()) {
-		ui.notifications.error("Set JOURNAL_FOLDER_NAME in the macro configuration.");
+
+	const config = scope?.advanceRoundConfig;
+	if (!config) {
+		ui.notifications.error("Advance Round must be run through the Advance Round Launcher.");
+		return;
+	}
+
+	const ROUND_SECONDS = config?.roundSeconds;
+	const JOURNAL_PAGE_NAME = config?.journalPageName;
+	const TABLE_ROLLS = config?.tableRolls;
+	const JOURNAL_FOLDER_NAME = config?.journalFolderName;
+	if (!Number.isInteger(ROUND_SECONDS) || ROUND_SECONDS < 1) {
+		ui.notifications.error("Set a positive whole number of seconds in the Advance Round Launcher.");
+		return;
+	}
+	if (typeof JOURNAL_PAGE_NAME !== "string" || !JOURNAL_PAGE_NAME.trim()) {
+		ui.notifications.error("Set a Journal page name in the Advance Round Launcher.");
+		return;
+	}
+	if (!Array.isArray(TABLE_ROLLS) || TABLE_ROLLS.length !== 4 || TABLE_ROLLS.some(entry => (
+		typeof entry?.label !== "string"
+		|| !Array.isArray(entry.uuids)
+		|| entry.uuids.some(uuid => typeof uuid !== "string")
+	))) {
+		ui.notifications.error("Advance Round must be run through the Advance Round Launcher.");
+		return;
+	}
+	if (typeof JOURNAL_FOLDER_NAME !== "string" || !JOURNAL_FOLDER_NAME.trim()) {
+		ui.notifications.error("Set a Journal folder name in the Advance Round Launcher.");
 		return;
 	}
 
